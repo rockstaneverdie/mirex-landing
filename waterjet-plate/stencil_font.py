@@ -1,103 +1,97 @@
 """
-Геометрический трафаретный (stencil) шрифт для гидроабразивной резки.
+Геометрический трафаретный (stencil) шрифт для гидроабразивной резки (сопло 1.1 мм).
 
-Каждый глиф - это набор штрихов (центральные линии), которые "раздуваются"
-на толщину реза S, объединяются в один контур и затем разрезаются
-перемычками (bridges) шириной BR. Все глифы - сквозные вырезы (void):
-любой замкнутый кусок металла внутри буквы (counter) обязан быть
-соединён с листом перемычкой >= BR.
+Монолинейный: все буквы - линии и настоящие дуги эллипсов, "раздутые" на ширину
+реза S. Закрытые контуры (counter) разорваны перемычками шириной BR, поэтому
+у каждого глифа нет замкнутых кусков металла. Просветы между штрихами внутри
+буквы подобраны >= 1.5 мм.
 
-Система координат глифа: x вправо от левого края, y вверх от базовой линии.
+Система координат глифа: x вправо от левого края, y вверх от базовой линии (мм).
 """
 import math
+from shapely import affinity
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 # ---------------- базовые метрики (мм) ----------------
-S = 0.9          # ширина реза-штриха (минимальная ширина прорези)
+S = 1.5          # ширина прорези (штриха); сопло 1.1 -> рез ~1.2-1.3
 HS = S / 2
-CAP = 5.0        # высота заглавных и цифр
-XH = 4.4         # x-height строчных
-ASC = CAP        # верх выносных элементов
-DESC = 1.0       # глубина нижних выносных
-BR = 1.6         # ширина перемычки (>= 1.5)
-GAP = 1.55       # минимальный просвет между соседними глифами (>= 1.5)
-SPACE = 2.6      # ширина пробела
+CAP = 11.0       # высота заглавных и цифр
+XH = 9.2         # x-height строчных
+ASC = CAP        # верх выносных
+DESC = 3.2       # глубина нижних выносных
+BR = 2.0         # ширина перемычки (>= 1.5, с запасом)
+GAP = 2.4        # просвет между соседними глифами
+SPACE = 5.0      # ширина пробела
 
-l = HS
-b = HS
-t = CAP - HS
-m = CAP / 2
-tx = XH - HS
-mx = XH / 2
+h = HS
+yt = CAP - h
+ym = CAP / 2
+yb = h
+xt = XH - h
+xm = XH / 2
 
 
-def _chamfer(pts, closed=False):
-    """pts: (x,y) или (x,y,r) - r = размер фаски (45°) в этой вершине."""
-    n = len(pts)
+# ------------------------------------------------------------------ примитивы
+def arc(cx, cy, rx, ry, a0, a1, step=3.0):
+    n = max(6, int(abs(a1 - a0) / step))
+    return [(cx + rx * math.cos(math.radians(a0 + (a1 - a0) * i / n)),
+             cy + ry * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+
+
+def path(*parts):
+    """склейка участков (списки точек или одиночные точки) без дублей"""
     out = []
-    for i, p in enumerate(pts):
-        x, y = p[0], p[1]
-        r = p[2] if len(p) > 2 else 0
-        if r and (closed or 0 < i < n - 1):
-            px, py = pts[(i - 1) % n][:2]
-            nx, ny = pts[(i + 1) % n][:2]
-            d1 = math.hypot(px - x, py - y)
-            d2 = math.hypot(nx - x, ny - y)
-            rr = min(r, 0.49 * d1, 0.49 * d2)
-            out.append((x + (px - x) / d1 * rr, y + (py - y) / d1 * rr))
-            out.append((x + (nx - x) / d2 * rr, y + (ny - y) / d2 * rr))
-        else:
-            out.append((x, y))
+    for p in parts:
+        pts = p if isinstance(p, list) else [p]
+        for q in pts:
+            if not out or abs(out[-1][0] - q[0]) > 1e-9 or abs(out[-1][1] - q[1]) > 1e-9:
+                out.append(q)
     return out
 
 
-def stroke(pts, closed=False, w=None):
-    w = S if w is None else w
-    pp = _chamfer(pts, closed)
+def stroke(pts, closed=False):
     if closed:
-        pp = pp + [pp[0]]
-    return LineString(pp).buffer(w / 2, cap_style="flat", join_style="mitre",
-                                 mitre_limit=4.0)
+        pts = list(pts) + [pts[0]]
+    return LineString(pts).buffer(HS, cap_style="flat", join_style="mitre", mitre_limit=3.0,
+                                  quad_segs=8)
 
 
-def O(*pts, clip=None):
-    return ("o", list(pts), clip)
+def Str(*parts, clip=None):
+    return ("s", path(*parts), clip)
 
 
-def C(*pts):
-    return ("c", list(pts), None)
+def Ring(cx, cy, rx, ry, clip=None):
+    return ("c", arc(cx, cy, rx, ry, 0, 360)[:-1], clip)
 
 
 def R(x0, y0, x1, y1):
     return ("r", (x0, y0, x1, y1), None)
 
 
-def P(*pts):
+def Pg(*pts):
     return ("p", list(pts), None)
-
-
-def cut_v(x, y0, y1, w=BR):
-    """вертикальная прорезь-перемычка (рассекает горизонтальные штрихи)"""
-    return box(x - w / 2, y0, x + w / 2, y1)
-
-
-def cut_h(y, x0, x1, w=BR):
-    """горизонтальная перемычка (рассекает вертикальные штрихи)"""
-    return box(x0, y - w / 2, x1, y + w / 2)
 
 
 def cut_box(x0, y0, x1, y1):
     return box(x0, y0, x1, y1)
 
 
+def gap_top(xc, ytop, w=BR):
+    """вертикальная перемычка в верхней дуге/перекладине с внешним краем ytop"""
+    return box(xc - w / 2, ytop - S - 0.2, xc + w / 2, ytop + 0.2)
+
+
+def gap_bot(xc, ybot, w=BR):
+    return box(xc - w / 2, ybot - 0.2, xc + w / 2, ybot + S + 0.2)
+
+
 class Glyph:
-    def __init__(self, w, items, cuts=(), clip=None, desc=None):
+    def __init__(self, w, items, cuts=(), clip=None, post=None):
         self.w = w
         parts = []
-        for it in items:
-            kind, data, cl = it
-            if kind == "o":
+        for kind, data, cl in items:
+            if kind == "s":
                 g = stroke(data)
             elif kind == "c":
                 g = stroke(data, closed=True)
@@ -113,341 +107,347 @@ class Glyph:
             g = g.difference(c)
         if clip is not None:
             g = g.intersection(box(*clip))
+        if post is not None:
+            g = post(g)
         self.geom = g
 
 
 G = {}
 
 
-def reg(ch, w, items, cuts=(), clip=None):
-    G[ch] = Glyph(w, items, cuts, clip)
+def reg(ch, w, items, cuts=(), clip=None, post=None):
+    G[ch] = Glyph(w, items, cuts, clip, post)
 
 
-def rr(W):
-    return W - HS
+def ell(W, H=CAP, y0=0.0):
+    """центр и радиусы эллипса-кольца по центральной линии"""
+    return W / 2, y0 + H / 2, W / 2 - h, H / 2 - h
 
 
 # ================= ЗАГЛАВНЫЕ =================
-# A: купол с фасками, перемычка в вершине
-W = 4.8
-reg("A", W, [O((l, 0), (l, 2.45), (W / 2, 4.4), (rr(W), 2.45), (rr(W), 0)),
-             O((l, 1.5), (rr(W), 1.5))],
-    cuts=[cut_v(W / 2, 2.05, CAP + 0.6)])
+# A: ножки сходятся в усечённую вершину; перемычка - разрыв перекладины
+W = 11.0
+_k = (W / 2 - 1.0) / (CAP + 1.0)
+reg("A", W, [Str((1.0 - _k * 1.0, -1.0), (W / 2, CAP + 1.0)),
+             Str((W - 1.0 + _k * 1.0, -1.0), (W / 2, CAP + 1.0)),
+             Str((1.5, 3.3), (W - 1.5, 3.3))],
+    cuts=[cut_box(W / 2 - BR / 2, 3.3 - h - 0.2, W / 2 + BR / 2, 3.3 + h + 0.2)],
+    clip=(0, 0, W, CAP))
 
-# B: два кармана, перемычки справа
-W = 4.8
-reg("B", W, [C((l, m), (l, t), (rr(W), t, 0.5), (rr(W), m, 0.5)),
-             C((l, b), (l, m), (rr(W), m, 0.5), (rr(W), b, 0.5))],
-    cuts=[cut_box(2 * HS, t - HS - 0.1, 2 * HS + BR, CAP + 0.2),
-          cut_box(2 * HS, -0.2, 2 * HS + BR, b + HS + 0.1)])
+# B: стойка + два кармана; перемычки между стойкой и карманами сверху и снизу
+W = 9.4
+_r = (yt - ym) / 2
+_cx = W - h - _r
+reg("B", W, [Str((h, 0), (h, CAP)),
+             Str((h, yt), (_cx, yt), arc(_cx, yt - _r, _r, _r, 90, -90), (h, ym)),
+             Str((h, ym), (_cx, ym), arc(_cx, ym - _r, _r, _r, 90, -90), (h, yb))],
+    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2), cut_box(S, -0.2, S + BR, yb + h + 0.2)])
 
-W = 4.2
-reg("C", W, [O((W, t), (l, t, 1.0), (l, b, 1.0), (W, b))])
+W = 9.8
+cx, cy, rx, ry = ell(W)
+reg("C", W, [Str(arc(cx, cy, rx, ry, 40, 320))])
 
-W = 4.8
-reg("D", W, [C((l, b), (l, t), (rr(W), t, 1.0), (rr(W), b, 1.0))],
-    cuts=[cut_box(2 * HS, t - HS - 0.1, 2 * HS + BR, CAP + 0.2)])
+# D: стойка + полукруглый карман, перемычка сверху
+W = 9.8
+_rx = 4.4
+_cx = W - h - _rx
+reg("D", W, [Str((h, 0), (h, CAP)),
+             Str((h, yt), (_cx, yt), arc(_cx, ym, _rx, yt - ym, 90, -90), (h, yb))],
+    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2)])
 
-W = 3.8
-reg("E", W, [O((l, 0), (l, CAP)), O((l, b), (W, b)),
-             O((l, m), (W - 0.6, m)), O((l, t), (W, t))])
+W = 8.0
+reg("E", W, [Str((h, 0), (h, CAP)), Str((h, yb), (W, yb)), Str((h, ym), (W - 1.0, ym)),
+             Str((h, yt), (W, yt))])
 
-W = 3.8
-reg("F", W, [O((l, 0), (l, CAP)), O((l, t), (W, t)), O((l, m), (W - 0.6, m))])
+W = 7.6
+reg("F", W, [Str((h, 0), (h, CAP)), Str((h, yt), (W, yt)), Str((h, ym), (W - 1.0, ym))])
 
-W = 4.4
-reg("G", W, [O((W, t), (l, t, 1.0), (l, b, 1.0), (rr(W), b, 1.0),
-               (rr(W), m), (2.7, m))])
+W = 10.0
+cx, cy, rx, ry = ell(W)
+reg("G", W, [Str(arc(cx, cy, rx, ry, 48, 360), (cx + 0.6, cy))])
 
-W = 4.4
-reg("H", W, [O((l, 0), (l, CAP)), O((rr(W), 0), (rr(W), CAP)),
-             O((l, m), (rr(W), m))])
+W = 9.6
+reg("H", W, [Str((h, 0), (h, CAP)), Str((W - h, 0), (W - h, CAP)), Str((h, ym), (W - h, ym))])
 
-W = 3.2
-reg("I", W, [O((W / 2, 0), (W / 2, CAP)), O((0, t), (W, t)), O((0, b), (W, b))])
+W = 7.2
+reg("I", W, [Str((W / 2, 0), (W / 2, CAP)), Str((0, yt), (W, yt)), Str((0, yb), (W, yb))])
 
-W = 3.6
-reg("J", W, [O((rr(W), CAP), (rr(W), b, 1.0), (l, b, 1.0), (l, 1.9))])
+W = 7.8
+_r = 3.0
+reg("J", W, [Str((W - h, CAP), (W - h, _r + h), arc(W - h - _r, _r + h, _r, _r, 0, -180))])
 
-W = 4.6
-reg("K", W, [O((l, 0), (l, CAP)),
-             O((0.9, 2.3), (4.7, 6.1), clip=(0, 0, W, CAP)),
-             O((0.9, 2.7), (4.7, -1.1), clip=(0, 0, W, CAP))])
+W = 9.8
+reg("K", W, [Str((h, 0), (h, CAP)),
+             Str((1.0, 4.2), (10.2, CAP + 2.0), clip=(0, 0, W, CAP)),
+             Str((1.0, 6.3), (10.2, -1.6), clip=(0, 0, W, CAP))])
 
-W = 3.6
-reg("L", W, [O((l, 0), (l, CAP)), O((l, b), (W, b))])
+W = 7.8
+reg("L", W, [Str((h, 0), (h, CAP)), Str((h, yb), (W, yb))])
 
-W = 5.4
-reg("M", W, [O((l, 0), (l, CAP)), O((rr(W), 0), (rr(W), CAP)),
-             O((0.9, t), (W / 2, t - (W / 2 - 0.9)), (W - 0.9, t))])
+W = 12.4
+reg("M", W, [Str((h, 0), (h, CAP)), Str((W - h, 0), (W - h, CAP)),
+             Str((1.2, CAP - 0.4), (W / 2, 3.0), (W - 1.2, CAP - 0.4))])
 
-W = 4.6
-reg("N", W, [O((l, 0), (l, CAP)), O((rr(W), 0), (rr(W), CAP)),
-             O((0.9, 4.5), (W - 0.9, 0.5))])
+W = 10.0
+reg("N", W, [Str((h, 0), (h, CAP)), Str((W - h, 0), (W - h, CAP)),
+             Str((1.0, CAP - 0.9), (W - 1.0, 0.9))])
 
-W = 4.4
-reg("O", W, [C((l, b, 0.7), (l, t, 0.7), (rr(W), t, 0.7), (rr(W), b, 0.7))],
-    cuts=[cut_v(W / 2, t - HS - 0.1, CAP + 0.2), cut_v(W / 2, -0.2, b + HS + 0.1)])
+# O: кольцо, перемычки сверху и снизу
+W = 10.6
+cx, cy, rx, ry = ell(W)
+reg("O", W, [Ring(cx, cy, rx, ry)], cuts=[gap_top(W / 2, CAP), gap_bot(W / 2, 0)])
 
-W = 4.6
-reg("P", W, [C((l, m), (l, t), (rr(W), t, 0.5), (rr(W), m, 0.5)),
-             O((l, 0), (l, m))],
-    cuts=[cut_box(2 * HS, t - HS - 0.1, 2 * HS + BR, CAP + 0.2)])
+W = 9.0
+_pb = 3.5
+_r = (yt - _pb) / 2
+_cx = W - h - _r
+reg("P", W, [Str((h, 0), (h, CAP)),
+             Str((h, yt), (_cx, yt), arc(_cx, yt - _r, _r, _r, 90, -90), (h, _pb))],
+    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2)])
 
-W = 4.8
-reg("Q", W, [C((l, b, 1.0), (l, t, 1.0), (rr(4.4), t, 1.0), (rr(4.4), b, 1.0)),
-             O((3.0, 1.7), (5.2, -0.5), clip=(0, -0.45, W, CAP))],
-    cuts=[cut_v(4.4 / 2, t - HS - 0.1, CAP + 0.2)])
+W = 11.2
+cx, cy, rx, ry = ell(10.6)
+reg("Q", W, [Ring(cx, cy, rx, ry), Str((7.4, 3.0), (11.4, -1.5), clip=(0, -1.5, W, CAP))],
+    cuts=[gap_top(10.6 / 2, CAP), gap_bot(10.6 / 2, 0)])
 
-W = 4.6
-reg("R", W, [C((l, m), (l, t), (rr(W), t, 0.5), (rr(W), m, 0.5)),
-             O((l, 0), (l, m)),
-             O((2.2, m + 0.2), (4.7, -0.8), clip=(0, 0, W, CAP))],
-    cuts=[cut_box(2 * HS, t - HS - 0.1, 2 * HS + BR, CAP + 0.2)])
+W = 9.4
+_pb = 3.9
+_r = (yt - _pb) / 2
+_cx = W - h - _r
+reg("R", W, [Str((h, 0), (h, CAP)),
+             Str((h, yt), (_cx, yt), arc(_cx, yt - _r, _r, _r, 90, -90), (h, _pb)),
+             Str((3.4, _pb), (W - 0.4, -0.8), clip=(0, 0, W, CAP))],
+    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2)])
 
-W = 4.2
-reg("S", W, [O((W, t), (l, t, 1.0), (l, m, 1.0), (rr(W), m, 1.0),
-               (rr(W), b, 1.0), (0, b))])
+W = 9.2
+_ry = (CAP - S) / 4
+_rx = W / 2 - h
+reg("S", W, [Str(arc(W / 2, ym + _ry, _rx, _ry, 38, 270), arc(W / 2, ym - _ry, _rx, _ry, 90, -142))])
 
-W = 4.4
-reg("T", W, [O((0, t), (W, t)), O((W / 2, 0), (W / 2, t))])
+W = 9.6
+reg("T", W, [Str((0, yt), (W, yt)), Str((W / 2, 0), (W / 2, yt))])
 
-W = 4.4
-reg("U", W, [O((l, CAP), (l, b, 1.0), (rr(W), b, 1.0), (rr(W), CAP))])
+W = 9.6
+_r = W / 2 - h
+reg("U", W, [Str((h, CAP), (h, yb + _r), arc(W / 2, yb + _r, _r, _r, 180, 360), (W - h, CAP))])
 
-W = 4.8
-reg("V", W, [O((l, CAP), (l, 3.3), (1.95, b), (W - 1.95, b), (rr(W), 3.3),
-               (rr(W), CAP))])
+W = 10.4
+reg("V", W, [Str((0.9, CAP), (W / 2, -0.3), (W - 0.9, CAP))], clip=(0, 0, W, CAP))
 
-W = 5.8
-reg("W", W, [O((l, 0), (l, CAP)), O((rr(W), 0), (rr(W), CAP)),
-             O((0.9, b), (W / 2, b + (W / 2 - 0.9)), (W - 0.9, b))])
+W = 15.2
+reg("W", W, [Str((0.9, CAP), (4.1, -0.3), (W / 2, CAP - 0.2), (W - 4.1, -0.3), (W - 0.9, CAP))],
+    clip=(0, 0, W, CAP))
 
-W = 4.6
-reg("X", W, [O((-0.2, CAP + 0.4), (W + 0.2, -0.4)),
-             O((W + 0.2, CAP + 0.4), (-0.2, -0.4))], clip=(0, 0, W, CAP))
+W = 10.2
+reg("X", W, [Str((-0.3, CAP + 0.4), (W + 0.3, -0.4)), Str((W + 0.3, CAP + 0.4), (-0.3, -0.4))],
+    clip=(0, 0, W, CAP))
 
-W = 4.6
-reg("Y", W, [O((-0.1, 5.2), (W / 2, 2.7)) if False else
-             O((0.0, 5.0 + 0.4), (W / 2, 2.6), (W, 5.0 + 0.4)),
-             O((W / 2, 0), (W / 2, 2.8))], clip=(0, 0, W, CAP))
+W = 10.2
+reg("Y", W, [Str((-0.2, CAP + 0.6), (W / 2, 4.6), (W + 0.2, CAP + 0.6)),
+             Str((W / 2, 0), (W / 2, 4.8))], clip=(0, 0, W, CAP))
 
-W = 4.2
-reg("Z", W, [O((0, t), (W, t)), O((W - 0.6, t - 0.2), (0.6, b + 0.2)),
-             O((0, b), (W, b))])
+W = 9.0
+reg("Z", W, [Str((0, yt), (W, yt)), Str((W - 0.8, yt - 0.3), (0.8, yb + 0.3)), Str((0, yb), (W, yb))])
 
 # ================= строчные =================
-def bowl_ring_stem_right(W, y0=b, y1=tx, c=0.6):
-    """замкнутая чаша слева, стойка справа; разрыв-перемычка BR в верхней перекладине слева"""
-    ring = C((l, y0, c), (l, y1, c), (rr(W), y1), (rr(W), y0))
-    cut = cut_box(l + c, y1 - HS - 0.1, l + c + BR, y1 + HS + 0.2)
-    return ring, cut
+def bowl_cut_top(Wg):
+    return gap_top(Wg / 2, XH)
 
 
-def bowl_ring_stem_left(W, y0=b, y1=tx, c=0.6):
-    ring = C((l, y0), (l, y1), (rr(W), y1, c), (rr(W), y0, c))
-    cut = cut_box(rr(W) - c - BR, y1 - HS - 0.1, rr(W) - c, y1 + HS + 0.2)
-    return ring, cut
+W = 8.2
+cx, cy, rx, ry = ell(W, XH)
+reg("a", W, [Ring(cx, cy, rx, ry), Str((W - h, 0), (W - h, XH))], cuts=[bowl_cut_top(W)])
+reg("b", W, [Ring(cx, cy, rx, ry), Str((h, 0), (h, ASC))], cuts=[bowl_cut_top(W)])
 
+W = 7.8
+cx, cy, rx, ry = ell(W, XH)
+reg("c", W, [Str(arc(cx, cy, rx, ry, 42, 318))])
 
-# a - "малая A": домик с перекладиной и перемычкой в вершине (на высоте x-height)
-W = 3.8
-reg("a", W, [O((l, 0), (l, 2.05), (W / 2, 3.5), (rr(W), 2.05), (rr(W), 0)),
-             O((l, 1.25), (rr(W), 1.25))],
-    cuts=[cut_v(W / 2, 1.8, XH + 0.4)])
+W = 8.2
+cx, cy, rx, ry = ell(W, XH)
+reg("d", W, [Ring(cx, cy, rx, ry), Str((W - h, 0), (W - h, ASC))], cuts=[bowl_cut_top(W)])
 
-W = 4.0
-_r, _c = bowl_ring_stem_left(W)
-reg("b", W, [O((l, 0), (l, ASC)), _r], cuts=[_c])
+reg("e", W, [Str(arc(cx, cy, rx, ry, 46, 302)), Str((h, cy - 0.3), (W - h, cy - 0.3))])
 
-W = 3.2
-reg("c", W, [O((W, tx), (l, tx, 0.7), (l, b, 0.7), (W, b))])
+W = 7.4
+_r = 2.4
+reg("f", W, [Str((h + 0.8, 0), (h + 0.8, yt - _r), arc(h + 0.8 + _r, yt - _r, _r, _r, 180, 90), (W, yt)),
+             Str((0, 6.4), (h + 0.8 + 3.9, 6.4))])
 
-W = 4.0
-_r, _c = bowl_ring_stem_right(W)
-reg("d", W, [O((rr(W), 0), (rr(W), ASC)), _r], cuts=[_c])
+W = 8.2
+cx, cy, rx, ry = ell(W, XH)
+_hk = -2.4
+reg("g", W, [Ring(cx, cy, rx, ry),
+             Str((W - h, XH - h), (W - h, _hk + 1.5), arc(W - h - 1.5, _hk + 1.5, 1.5, 1.5, 0, -90), (1.2, _hk))],
+    cuts=[bowl_cut_top(W)])
 
-W = 3.4
-reg("e", W, [O((W, b), (l, b, 0.7), (l, tx, 0.7), (rr(W), tx), (rr(W), 3.5)),
-             O((l, mx), (rr(W), mx))])
+W = 8.2
+_r = W / 2 - h
+reg("h", W, [Str((h, 0), (h, ASC)), Str((h, XH - h - _r), arc(W / 2, XH - h - _r, _r, _r, 180, 0), (W - h, 0))])
 
-W = 3.0
-reg("f", W, [O((W, ASC - HS), (1.15, ASC - HS, 0.8), (1.15, 0)),
-             O((0, 2.8), (2.6, 2.8))])
+reg("i", S, [R(0, 0, S, 7.6), R(0, CAP - S, S, CAP)])
 
-W = 4.0
-_r, _c = bowl_ring_stem_right(W, 1.85, tx)
-reg("g", W, [O((rr(W), tx), (rr(W), -0.5, 0.9), (0.9, -0.5)), _r], cuts=[_c])
+reg("j", 5.7, [Str((4.95, 7.6), (4.95, -0.9), arc(4.95 - 1.5, -0.9, 1.5, 1.5, 0, -90), (0.6, -2.4)),
+               R(4.2, CAP - S, 5.7, CAP)])
 
-W = 3.4
-reg("h", W, [O((l, 0), (l, ASC)), O((l, tx), (rr(W), tx, 0.6), (rr(W), 0))])
+W = 8.0
+reg("k", W, [Str((h, 0), (h, ASC)),
+             Str((1.0, 3.4), (8.6, XH + 1.6), clip=(0, 0, W, XH)),
+             Str((1.0, 4.4), (8.6, -2.4), clip=(0, 0, W, XH))])
 
-reg("i", 0.9, [R(0, 0, 0.9, 2.5), R(0, CAP - 0.9, 0.9, CAP)])
+reg("l", S, [R(0, 0, S, ASC)])
 
-reg("j", 2.4, [O((1.95, 2.5), (1.95, -0.5, 0.9), (0.0, -0.5)),
-               R(1.5, CAP - 0.9, 2.4, CAP)])
+_r = 2.65
+reg("m", 4 * _r + S, [Str((h, 0), (h, XH)),
+                      Str((h, XH - h - _r), arc(h + _r, XH - h - _r, _r, _r, 180, 0), (h + 2 * _r, 0)),
+                      Str((h + 2 * _r, XH - h - _r), arc(h + 3 * _r, XH - h - _r, _r, _r, 180, 0), (h + 4 * _r, 0))])
 
-W = 3.4
-reg("k", W, [O((l, 0), (l, ASC)),
-             O((0.9, 2.0), (4.4, 5.5), clip=(0, 0, W, XH)),
-             O((0.9, 2.4), (4.4, -1.1), clip=(0, 0, W, XH))])
+W = 8.2
+_r = W / 2 - h
+reg("n", W, [Str((h, 0), (h, XH)), Str((h, XH - h - _r), arc(W / 2, XH - h - _r, _r, _r, 180, 0), (W - h, 0))])
 
-reg("l", 0.9, [R(0, 0, 0.9, ASC)])
+W = 8.6
+cx, cy, rx, ry = ell(W, XH)
+reg("o", W, [Ring(cx, cy, rx, ry)], cuts=[gap_top(W / 2, XH), gap_bot(W / 2, 0)])
 
-W = 4.6
-reg("m", W, [O((l, 0), (l, XH)),
-             O((l, tx), (2.3, tx, 0.6), (2.3, 0)),
-             O((2.3, tx), (rr(W), tx, 0.6), (rr(W), 0))])
+W = 8.2
+cx, cy, rx, ry = ell(W, XH)
+reg("p", W, [Ring(cx, cy, rx, ry), Str((h, XH), (h, -DESC))], cuts=[bowl_cut_top(W)])
+reg("q", W, [Ring(cx, cy, rx, ry), Str((W - h, XH), (W - h, -DESC))], cuts=[bowl_cut_top(W)])
 
-W = 3.4
-reg("n", W, [O((l, 0), (l, XH)), O((l, tx), (rr(W), tx, 0.6), (rr(W), 0))])
+W = 6.8
+_r = 3.2
+reg("r", W, [Str((h, 0), (h, XH)), Str((h, XH - h - _r), arc(h + _r, XH - h - _r, _r, _r, 180, 52))])
 
-W = 3.8
-reg("o", W, [C((l, b, 0.4), (l, tx, 0.4), (rr(W), tx, 0.4), (rr(W), b, 0.4))],
-    cuts=[cut_v(W / 2, tx - HS - 0.1, XH + 0.2), cut_v(W / 2, -0.2, b + HS + 0.1)])
+W = 7.8
+_ry = (XH - S) / 4
+_rx = W / 2 - h
+reg("s", W, [Str(arc(W / 2, XH / 2 + _ry, _rx, _ry, 55, 270), arc(W / 2, XH / 2 - _ry, _rx, _ry, 90, -125))])
 
-W = 4.0
-_r, _c = bowl_ring_stem_left(W)
-reg("p", W, [O((l, XH), (l, -DESC)), _r], cuts=[_c])
+W = 7.0
+_r = 2.6
+reg("t", W, [Str((h + 1.0, CAP - 0.6), (h + 1.0, yb + _r), arc(h + 1.0 + _r, yb + _r, _r, _r, 180, 270), (W, yb)),
+             Str((0, xt), (h + 1.0 + 3.6, xt))])
 
-W = 4.0
-_r, _c = bowl_ring_stem_right(W)
-reg("q", W, [O((rr(W), XH), (rr(W), -DESC)), _r], cuts=[_c])
+W = 8.2
+_r = W / 2 - h
+reg("u", W, [Str((h, XH), (h, yb + _r), arc(W / 2, yb + _r, _r, _r, 180, 360), (W - h, XH)),
+             Str((W - h, 0), (W - h, XH))])
 
-W = 2.6
-reg("r", W, [O((l, 0), (l, XH)), O((l, tx), (W, tx))])
+W = 8.8
+reg("v", W, [Str((0.9, XH), (W / 2, -0.3), (W - 0.9, XH))], clip=(0, 0, W, XH))
 
-W = 3.2
-reg("s", W, [O((W, tx), (l, tx, 0.7), (l, mx, 0.7), (rr(W), mx, 0.7),
-               (rr(W), b, 0.7), (0, b))])
+W = 13.0
+reg("w", W, [Str((0.9, XH), (3.6, -0.3), (W / 2, XH - 0.2), (W - 3.6, -0.3), (W - 0.9, XH))],
+    clip=(0, 0, W, XH))
 
-W = 2.8
-reg("t", W, [O((1.15, ASC), (1.15, b, 0.8), (W, b)), O((0, tx), (2.5, tx))])
+W = 8.6
+reg("x", W, [Str((-0.3, XH + 0.4), (W + 0.3, -0.4)), Str((W + 0.3, XH + 0.4), (-0.3, -0.4))],
+    clip=(0, 0, W, XH))
 
-W = 3.4
-reg("u", W, [O((l, XH), (l, b, 0.6), (rr(W), b, 0.6), (rr(W), XH))])
+W = 8.8
+reg("y", W, [Str((0.9, XH), (W / 2 + 0.6, 0.0)),
+             Str((W - 0.9, XH), (1.4, -DESC - 0.6))], clip=(0, -DESC, W, XH))
 
-W = 3.6
-reg("v", W, [O((l, XH), (l, 3.2), (1.4, b), (W - 1.4, b), (rr(W), 3.2),
-               (rr(W), XH))])
-
-W = 5.2
-reg("w", W, [O((l, 0), (l, XH)), O((rr(W), 0), (rr(W), XH)),
-             O((0.9, b), (W / 2, b + (W / 2 - 0.9)), (W - 0.9, b))])
-
-W = 3.8
-reg("x", W, [O((-0.2, XH + 0.4), (W + 0.2, -0.4)),
-             O((W + 0.2, XH + 0.4), (-0.2, -0.4))], clip=(0, 0, W, XH))
-
-W = 3.8
-reg("y", W, [O((0.0, XH + 0.4), (W / 2, 2.4), (W, XH + 0.4)),
-             O((W / 2, 2.6), (W / 2, -DESC))], clip=(0, -DESC, W, XH))
-
-W = 3.4
-reg("z", W, [O((0, tx), (W, tx)), O((W - 0.6, tx - 0.2), (0.6, b + 0.2)),
-             O((0, b), (W, b))])
+W = 7.8
+reg("z", W, [Str((0, xt), (W, xt)), Str((W - 0.8, xt - 0.3), (0.8, yb + 0.3)), Str((0, yb), (W, yb))])
 
 # ================= цифры =================
-W = 3.8
-reg("0", W, [C((l, b, 1.0), (l, t, 1.0), (rr(W), t, 1.0), (rr(W), b, 1.0))],
-    cuts=[cut_h(m, -0.2, l + HS + 0.1), cut_h(m, rr(W) - HS - 0.1, W + 0.3)])
+W = 8.6
+cx, cy, rx, ry = ell(W)
+reg("0", W, [Ring(cx, cy, rx, ry)], cuts=[gap_top(W / 2, CAP), gap_bot(W / 2, 0)])
 
-W = 3.0
-reg("1", W, [O((1.9, 0), (1.9, CAP)), O((-0.4, 3.2), (2.0, 5.6))],
+W = 6.4
+reg("1", W, [Str((W - 2.2, 0), (W - 2.2, CAP)), Str((0.4, 7.6), (W - 2.2, CAP - 0.2))],
     clip=(0, 0, W, CAP))
 
-W = 4.0
-reg("2", W, [O((l, 3.7), (l, t, 0.8), (rr(W), t, 0.8), (rr(W), m, 0.8),
-               (l, m, 0.8), (l, b, 0.8), (W, b))])
+W = 8.8
+_ry = 2.9
+reg("2", W, [Str(arc(W / 2, CAP - h - _ry, W / 2 - h, _ry, 165, -35), (0.9, yb), (W, yb))])
 
-W = 4.0
-reg("3", W, [O((0, t), (rr(W), t, 0.8), (rr(W), b, 0.8), (0, b)),
-             O((1.3, m), (rr(W), m))])
+W = 8.8
+_ry = (CAP - S) / 4
+reg("3", W, [Str(arc(4.1, ym + _ry, 3.3, _ry, 155, -90), arc(4.1, ym - _ry, 3.8, _ry, 90, -155))])
 
-W = 4.4
-reg("4", W, [O((l, CAP), (l, 1.8), (W, 1.8)), O((3.3, 0), (3.3, CAP))])
+W = 9.6
+reg("4", W, [Str((h, CAP), (h, 3.4), (W, 3.4)), Str((6.9, 0), (6.9, CAP))])
 
-W = 4.0
-reg("5", W, [O((W, t), (l, t), (l, m, 0.8), (rr(W), m, 0.8), (rr(W), b, 0.8),
-               (0, b))])
+W = 8.6
+_c5 = (4.1, 3.5, 3.5, 3.0)
+_a0 = math.degrees(math.acos((1.5 - _c5[0]) / _c5[2]))
+reg("5", W, [Str((W - 0.6, yt), (1.5, yt), (1.5, _c5[1] + _c5[3] * math.sin(math.radians(_a0)))),
+             Str(arc(_c5[0], _c5[1], _c5[2], _c5[3], _a0, -150))])
 
-# 6: стойка, верхняя перекладина, нижняя чаша; перемычка в нижней перекладине
-W = 4.0
-reg("6", W, [O((W, t), (l, t, 0.6), (l, b, 0.6), (rr(W), b, 0.6), (rr(W), m, 0.6),
-               (l, m))],
-    cuts=[cut_v(W / 2, -0.2, b + HS + 0.1)])
+W = 8.8
+_cr = (W / 2, 3.5, W / 2 - h, 2.75)
+reg("6", W, [Ring(*_cr),
+             Str((h, 3.5), (h, 6.2), arc(W / 2, 6.2, W / 2 - h, yt - 6.2, 180, 52))],
+    cuts=[gap_bot(W / 2, 0)])
+G["9"] = Glyph(W, [R(0, 0, 0.001, 0.001)])
+G["9"].geom = affinity.rotate(G["6"].geom, 180, origin=(W / 2, ym))
 
-W = 4.0
-reg("7", W, [O((0, t), (rr(W), t)), O((3.6, t - 0.2), (1.2, -0.5))],
-    clip=(0, 0, W, CAP))
+W = 9.0
+_r8 = (CAP - S) / 4
+reg("8", W, [Ring(W / 2, ym + _r8, 3.3, _r8), Ring(W / 2, ym - _r8, 3.7, _r8)],
+    cuts=[gap_top(W / 2, CAP), gap_bot(W / 2, 0)])
 
-W = 4.0
-reg("8", W, [C((l, m, 0.6), (l, t, 0.6), (rr(W), t, 0.6), (rr(W), m, 0.6)),
-             C((l, b, 0.6), (l, m, 0.6), (rr(W), m, 0.6), (rr(W), b, 0.6))],
-    cuts=[cut_v(W / 2, t - HS - 0.1, CAP + 0.2),
-          cut_v(W / 2, -0.2, b + HS + 0.1)])
-
-W = 4.0
-reg("9", W, [O((0, b), (rr(W), b, 0.6), (rr(W), t, 0.6), (l, t, 0.6), (l, m, 0.6),
-               (rr(W), m))],
-    cuts=[cut_v(W / 2, t - HS - 0.1, CAP + 0.2)])
+W = 8.8
+reg("7", W, [Str((0, yt), (W - h, yt), (2.4, 0.0))], clip=(0, 0, W, CAP))
 
 # ================= символы =================
-reg("!", 0.9, [R(0, 0, 0.9, 0.9), R(0, 2.5, 0.9, CAP)])
-reg(".", 1.1, [R(0, 0, 1.1, 1.1)])
-reg(",", 1.3, [P((0.2, 1.1), (1.3, 1.1), (1.3, -0.1), (0.6, -1.0), (0.0, -0.8),
-                 (0.3, -0.1))])
-reg("-", 3.0, [R(0, 2.05, 3.0, 2.95)])
-reg("_", 4.0, [R(0, -0.9, 4.0, 0.0)])
-reg("+", 4.0, [O((0, m), (4.0, m)), O((2.0, 0.5), (2.0, 4.5))])
-reg("=", 4.0, [R(0, 0.9, 4.0, 1.8), R(0, 3.4, 4.0, 4.3)])
-reg("/", 3.0, [O((-0.3, -0.4), (3.3, CAP + 0.4))], clip=(0, 0, 3.0, CAP))
+reg("!", S, [R(0, 0, S, S), R(0, 3.4, S, CAP)])
+reg(".", 2.0, [R(0, 0, 2.0, 2.0)])
+reg(",", 2.4, [Pg((0.3, 2.0), (2.1, 2.0), (2.1, 0.0), (0.9, -2.3), (0.0, -1.6), (0.6, 0.0))])
+reg("-", 5.6, [R(0, ym - h, 5.6, ym + h)])
+reg("_", 7.0, [R(0, -2.2, 7.0, -2.2 + S)])
+reg("+", 8.0, [Str((0, ym), (8.0, ym)), Str((4.0, ym - 4.0), (4.0, ym + 4.0))])
+reg("=", 7.6, [R(0, 3.0, 7.6, 3.0 + S), R(0, 6.4, 7.6, 6.4 + S)])
+reg("/", 5.6, [Str((-0.6, -1.0), (6.2, CAP + 1.0))], clip=(0, 0, 5.6, CAP))
 
-W = 3.8
-reg("?", W, [O((l, 3.9), (l, t, 0.8), (rr(W), t, 0.8), (rr(W), 2.8, 0.8), (1.9, 2.8)),
-             R(1.45, 0, 2.35, 0.75)])
+W = 7.8
+reg("?", W, [Str(arc(W / 2, 7.3, W / 2 - h, 2.45, 165, -70), (W / 2, 3.8)),
+             R(W / 2 - h, 0, W / 2 + h, S)])
 
-reg("^", 3.8, [O((0.45, 3.0), (1.9, 4.45), (3.35, 3.0))])
+reg("^", 8.0, [Str((0.8, 4.6), (4.0, 9.4), (7.2, 4.6))])
 
-reg("*", 4.4, [O((2.2, 0.3), (2.2, 4.7)),
-               O((0.1, 1.2), (4.3, 3.8)),
-               O((0.1, 3.8), (4.3, 1.2))])
+reg("*", 8.4, [Str((4.2, 1.8), (4.2, 9.6)),
+               Str((0.8, 3.45), (7.6, 7.95)),
+               Str((0.8, 7.95), (7.6, 3.45))])
 
-W = 2.4
-reg("(", W, [O((2.0, CAP), (0.45, 3.6), (0.45, 1.4), (2.0, 0.0))],
-    clip=(0, 0, W, CAP))
-reg(")", W, [O((0.4, CAP), (1.95, 3.6), (1.95, 1.4), (0.4, 0.0))],
-    clip=(0, 0, W, CAP))
+reg("(", 4.2, [Str(arc(5.2, 4.6, 4.45, 7.2, 128, 232))])
+reg(")", 4.2, [Str(arc(-1.0, 4.6, 4.45, 7.2, 52, -52))])
 
-W = 4.0
-reg("$", W, [O((W, t), (l, t, 0.8), (l, m, 0.8), (rr(W), m, 0.8),
-               (rr(W), b, 0.8), (0, b)),
-             R(W / 2 - 0.45, CAP, W / 2 + 0.45, CAP + 0.9),
-             R(W / 2 - 0.45, -0.9, W / 2 + 0.45, 0.0)])
+W = 8.2
+_ry = (CAP - S) / 4
+reg("$", W, [Str(arc(W / 2, ym + _ry, W / 2 - h, _ry, 38, 270), arc(W / 2, ym - _ry, W / 2 - h, _ry, 90, -142)),
+             R(W / 2 - h, CAP - 0.4, W / 2 + h, CAP + 2.0), R(W / 2 - h, -2.0, W / 2 + h, 0.4)])
 
-W = 5.4
-reg("#", W, [O((1.45, 0), (1.45, CAP)), O((3.95, 0), (3.95, CAP)),
-             O((0, 1.2), (W, 1.2)), O((0, 3.8), (W, 3.8))],
-    cuts=[cut_box(1.0, 1.65, 1.9, 3.35)])
+W = 10.4
+reg("#", W, [Str((3.2, 0), (3.2, CAP)), Str((7.2, 0), (7.2, CAP)),
+             Str((0, 3.2), (W, 3.2)), Str((0, 7.3), (W, 7.3))],
+    cuts=[cut_box(2.3, 3.95, 4.1, 6.55)])
 
-W = 6.0
-reg("%", W, [R(0, CAP - 1.2, 1.2, CAP), R(W - 1.2, 0, W, 1.2),
-             O((0.8, -0.5), (5.2, CAP + 0.5))], clip=(0, 0, W, CAP))
+W = 12.0
+reg("%", W, [Pg(*arc(2.1, CAP - 2.1, 2.1, 2.1, 0, 360)[:-1]), Pg(*arc(W - 2.1, 2.1, 2.1, 2.1, 0, 360)[:-1]),
+             Str((1.2, -0.6), (W - 1.2, CAP + 0.6))], clip=(0, 0, W, CAP))
 
-# & : "8" со срезами сверху/снизу + диагональный хвост
-W = 5.4
-reg("&", W, [C((l, m, 0.6), (l, t, 0.6), (3.2, t, 0.6), (3.2, m, 0.6)),
-             C((l, b, 0.6), (l, m, 0.6), (3.7, m, 0.6), (3.7, b, 0.6)),
-             O((3.4, 2.9), (5.6, -0.4))],
-    clip=(0, 0, W, CAP),
-    cuts=[cut_v(1.85, t - HS - 0.1, CAP + 0.2), cut_v(2.1, -0.2, b + HS + 0.1)])
+W = 11.4
+reg("&", W, [Ring(4.0, 7.55, 2.45, 2.0),
+             Str(arc(4.6, 3.0, 3.85, 2.25, 62, 335), (W + 0.2, -0.3), clip=(0, -0.3, W, CAP))],
+    cuts=[gap_top(4.0, 7.55 + 2.0 + h)])
 
-# @ : внешнее кольцо с разрывом внизу справа + внутренний "a" (кольцо с перемычкой)
-W = 6.8
-R_ = W - HS
-reg("@", W, [O((R_, 1.0), (R_, 5.5, 1.4), (l, 5.5, 1.4), (l, -0.4, 1.4), (4.2, -0.4)),
-             C((2.15, 1.3, 0.4), (2.15, 3.8, 0.4), (R_, 3.8), (R_, 1.3))],
-    cuts=[cut_box(1.4, 1.75, 2.9, 3.35)])
+# @ : внешнее кольцо с разрывом внизу справа + внутренняя "a" (кольцо со стойкой)
+W = 14.0
+_c = W / 2
+_R = 6.25
+_cy = ym
+_ri = 2.6
+_ic = _c - 0.5
+
+
+reg("@", W, [Str(arc(_c, _cy, _R, _R, -12, 294)), Ring(_ic, _cy, _ri, _ri),
+             Str((_ic + _ri, _cy + 1.4), (_ic + _ri, _cy - 3.3))],
+    cuts=[gap_top(_ic, _cy + _ri + h)])
 
 
 def text_width(s, scale=1.0, gap=GAP):

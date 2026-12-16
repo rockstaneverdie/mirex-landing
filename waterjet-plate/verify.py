@@ -17,7 +17,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DXF = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "mirex_crypto_plate_130x85.dxf")
+DXF = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "mirex_crypto_plate.dxf")
 
 
 def lw_to_points(e, n=48):
@@ -87,16 +87,16 @@ def main():
         else:
             hole = p
     xmin, ymin, xmax, ymax = plate.bounds
-    check(abs((xmax - xmin) - 130) < 1e-6 and abs((ymax - ymin) - 85) < 1e-6,
-          f"габариты пластины {xmax - xmin:.3f} x {ymax - ymin:.3f} мм")
+    PWv, PHv = xmax - xmin, ymax - ymin
+    check(abs(xmin) < 1e-6 and abs(ymin) < 1e-6, f"габариты пластины {PWv:.3f} x {PHv:.3f} мм (начало в 0,0)")
     d = 2 * math.sqrt(hole.area / math.pi)
     hx, hy = hole.centroid.x, hole.centroid.y
     check(abs(d - 4.5) < 0.01, f"монтажное отверстие O{d:.3f}")
-    check(abs(hx - 6) < 0.01 and abs(hy - 79) < 0.01,
-          f"центр отверстия ({hx:.2f}; {hy:.2f}) -> отступ от краёв {hx:.2f} / {85 - hy:.2f} мм")
+    check(abs(hx - 6) < 0.01 and abs(PHv - hy - 6) < 0.01,
+          f"центр отверстия ({hx:.2f}; {hy:.2f}) -> отступ от краёв {hx:.2f} / {PHv - hy:.2f} мм")
     # радиус скругления: проверяем по площади угла
     corner_area = 4 * 4 - math.pi * 4 * 4 / 4
-    exp_area = 130 * 85 - 4 * corner_area
+    exp_area = PWv * PHv - 4 * corner_area
     check(abs(plate.area - exp_area) < 0.5, f"скругление углов R4 (площадь {plate.area:.2f} vs {exp_area:.2f})")
 
     # ---- внутренние контуры
@@ -139,6 +139,20 @@ def main():
     check(all(plate.contains(p) for p in polys), "все вырезы внутри пластины")
     check(not any(hole.intersects(p) for p in polys), "вырезы не задевают отверстие")
 
+    # ---- ширина прорези (сопло 1.1 мм): наименьший "диаметр вписанной окружности" по контурам
+    minw, minw_at = 1e9, None
+    for p in polys:
+        lo_r, hi_r = 0.0, 20.0
+        for _ in range(18):
+            mid = (lo_r + hi_r) / 2
+            if p.buffer(-mid).is_empty:
+                hi_r = mid
+            else:
+                lo_r = mid
+        if 2 * lo_r < minw:
+            minw, minw_at = 2 * lo_r, p.centroid
+    check(minw >= 1.4, f"минимальная ширина прорези = {minw:.2f} мм (сопло 1.1 мм; около ({minw_at.x:.1f}; {minw_at.y:.1f}))")
+
     # ---- трафарет: замкнутых кусков металла (островов) нет, если металл = пластина - вырезы - отверстие
     metal = plate.difference(hole).difference(allv)
     parts = list(metal.geoms) if hasattr(metal, "geoms") else [metal]
@@ -155,7 +169,7 @@ def main():
     # ---- тонкие перемычки металла внутри глифов (информативно)
     rep.append("")
     rep.append("Сканирование тонких мест металла (морфологическое раскрытие, площадь пятна > 0.12 мм2):")
-    for web in (1.5, 1.2, 1.0, 0.8):
+    for web in (1.5, 1.3, 1.0):
         r = web / 2 - 0.001
         opened = metal.buffer(-r, join_style=2, mitre_limit=2).buffer(r, join_style=2, mitre_limit=2)
         thin = metal.difference(opened)
@@ -165,7 +179,7 @@ def main():
             if t.area > 0.12:
                 cnt += 1
                 pts.append((round(t.centroid.x, 1), round(t.centroid.y, 1)))
-        rep.append(f"  перемычки металла < {web:.1f} мм: мест {cnt}" + (f"  {pts[:14]}" if web <= 0.8 else ""))
+        rep.append(f"  перемычки металла < {web:.1f} мм: мест {cnt}" + (f"  {pts[:14]}" if web <= 1.3 else ""))
     rep.append("")
     print("\n".join(rep))
     print("\nИТОГ:", "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" if ok else "ЕСТЬ ЗАМЕЧАНИЯ")

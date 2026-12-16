@@ -11,11 +11,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from verify import lw_to_points
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-dxf = os.path.join(HERE, "mirex_crypto_plate_130x85.dxf")
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "mirex_crypto_plate_130x85_preview.png")
+dxf = os.path.join(HERE, "mirex_crypto_plate.dxf")
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "mirex_crypto_plate_preview.png")
 win = [float(v) for v in sys.argv[2:6]] if len(sys.argv) >= 6 else None
 doc = ezdxf.readfile(dxf)
-fig = plt.figure(figsize=(13, 8.5) if not win else (13, 13 * (win[3]-win[1]) / (win[2]-win[0])))
+allp = [lw_to_points(e) for e in doc.modelspace() if e.dxf.layer == "OUTER_CUT"]
+PWm = max(x for pts in allp for x, _ in pts); PHm = max(y for pts in allp for _, y in pts)
+fig = plt.figure(figsize=(12, 12 * (PHm + 4) / (PWm + 4)) if not win else (13, 13 * (win[3]-win[1]) / (win[2]-win[0])))
 ax = fig.add_axes([0.01, 0.01, 0.98, 0.98])
 for e in doc.modelspace():
     pts = lw_to_points(e)
@@ -28,6 +30,6 @@ ax.set_aspect("equal"); ax.axis("off")
 if win:
     ax.set_xlim(win[0], win[2]); ax.set_ylim(win[1], win[3])
 else:
-    ax.set_xlim(-2, 132); ax.set_ylim(-2, 87)
+    ax.set_xlim(-2, PWm + 2); ax.set_ylim(-2, PHm + 2)
 fig.patch.set_facecolor("#e9e6df")
 fig.savefig(out, dpi=140 if not win else 160, facecolor=fig.get_facecolor())

@@ -1,9 +1,9 @@
-# Crypto-backup plate 130 x 85 mm (waterjet DXF)
+# Crypto-backup plate (waterjet DXF, nozzle 1.1 mm)
 
-- `mirex_crypto_plate_130x85.dxf` - ready-to-cut drawing (DXF R2010, mm, 1:1, `$INSUNITS = 4`)
+- `mirex_crypto_plate.dxf` - ready-to-cut drawing, DXF R2010, mm, 1:1, `$INSUNITS = 4`
   - `OUTER_CUT` - plate outline R4 + mounting hole O4.5 (6 mm from the top-left corner edges)
-  - `INNER_CUT` - all through-cuts (stencil text, logos, field corner marks, dividers)
-  - LWPOLYLINE only, all closed; no TEXT/MTEXT; every letter is a stencil outline with 1.6 mm bridges
-- `mirex_crypto_plate_130x85_preview.png` - preview (black = cut out)
-- `make_plate.py`, `stencil_font.py` - generator (`pip install ezdxf shapely matplotlib`)
-- `verify.py` - independent re-check of the DXF; output in `report.txt`
+  - `INNER_CUT` - all through-cuts (stencil text, Apple / Google logos, field corner marks, dividers)
+  - closed LWPOLYLINE only; no TEXT/MTEXT; line width 1.5 mm, stencil bridges 2.0 mm
+- `mirex_crypto_plate_preview.png` - preview (black = cut out)
+- `make_plate.py`, `stencil_font.py` - generator (`pip install ezdxf shapely matplotlib svgpathtools numpy`)
+- `verify.py` - independent re-check of the DXF; output saved in `report.txt`
