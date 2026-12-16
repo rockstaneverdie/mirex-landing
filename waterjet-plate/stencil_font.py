@@ -254,9 +254,15 @@ def bowl_cut_top(Wg):
     return gap_top(Wg / 2, XH)
 
 
+# a: двухэтажная - верхняя дуга + стойка + нижняя чаша с перемычкой снизу
+W = 8.6
+_cb, _ryb = W - h - 3.1, 2.0
+reg("a", W, [Str(arc(W / 2, XH - h - 3.45, W / 2 - h, 3.45, 0, 160)),
+             Str((W - h, XH - h - 3.45), (W - h, 0)),
+             Ring(_cb, 2.75, 3.1, _ryb)],
+    cuts=[gap_bot(_cb, 0)])
 W = 8.2
 cx, cy, rx, ry = ell(W, XH)
-reg("a", W, [Ring(cx, cy, rx, ry), Str((W - h, 0), (W - h, XH))], cuts=[bowl_cut_top(W)])
 reg("b", W, [Ring(cx, cy, rx, ry), Str((h, 0), (h, ASC))], cuts=[bowl_cut_top(W)])
 
 W = 7.8
@@ -267,10 +273,9 @@ W = 8.2
 cx, cy, rx, ry = ell(W, XH)
 reg("d", W, [Ring(cx, cy, rx, ry), Str((W - h, 0), (W - h, ASC))], cuts=[bowl_cut_top(W)])
 
-reg("e", W, [Str(arc(cx, cy, rx, ry, 46, 302)), Str((h, cy - 0.3), (W - h, cy - 0.3))])
+reg("e", W, [Str(arc(cx, cy, rx, ry, 0, 305)), Str((h, cy), (W - h, cy))],
+    cuts=[gap_top(cx, XH)])
 
-W = 7.4
-_r = 2.4
 reg("f", W, [Str((h + 0.8, 0), (h + 0.8, yt - _r), arc(h + 0.8 + _r, yt - _r, _r, _r, 180, 90), (W, yt)),
              Str((0, 6.4), (h + 0.8 + 3.9, 6.4))])
 
@@ -351,6 +356,7 @@ reg("y", W, [Str((0.9, XH), (W / 2 + 0.6, 0.0)),
 
 W = 7.8
 reg("z", W, [Str((0, xt), (W, xt)), Str((W - 0.8, xt - 0.3), (0.8, yb + 0.3)), Str((0, yb), (W, yb))])
+
 
 # ================= цифры =================
 W = 8.6

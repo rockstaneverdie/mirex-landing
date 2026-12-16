@@ -31,13 +31,13 @@ OUT_DXF = os.path.join(HERE, "mirex_crypto_plate.dxf")
 S = F.S                     # ширина реза-штриха 1.5 (сопло 1.1)
 PR = 4.0                    # скругление углов пластины
 HOLE_D, HOLE_INSET = 4.5, 6.0
-M = 12.0                    # поля содержимого
-CW = 200.0                  # ширина содержимого
+M = 14.0                    # поля содержимого
+CW = 256.0                  # ширина содержимого (под email в одну строку)
 PW = CW + 2 * M             # ширина пластины
 CLR = 3.0                   # зазор между строками
-BLK = 9.0                   # зазор между блоками
-LH = 26.0                   # высота логотипов
-TS = 1.25                   # масштаб заголовков
+BLK = 16.0                  # зазор между блоками
+LH = 28.0                   # высота логотипов
+TS = 1.5                    # масштаб заголовков
 X0, X1 = M, M + CW
 MATRIX_ROWS = 5
 
@@ -227,65 +227,47 @@ def build():
             return lg + tt + ii + rule
         place_row(name, make, gap=gap)
 
-    # ---- блок 1 : Apple iCLOUD
-    header("hdr1", lambda yb: apple_logo(X0, yb, LH), "iCLOUD", "01", 0)
-    place_row("email1", lambda yb: place_text("rockstaneverdie", X0, yb)[0])
-    place_row("email2", lambda yb: place_text("@icloud.com", X0, yb)[0])
+    FH = 14.0                                      # высота поля под ручное нанесение
 
-    FH = 12.0
-    gap_slots = 8.0
-    sw = (CW - 6 * gap_slots) / 7
+    def header(name, logo, title, gap):
+        def make(yb):
+            lg, lw = logo(yb)
+            tcap = F.XH * TS
+            tbase = yb + (LH - tcap) / 2
+            tx = X0 + lw + 10.0
+            tt, tw = place_text(title, tx, tbase, TS)
+            rule = dashed_rule(tx + tw + 10.0, X1, yb + LH / 2)
+            return lg + tt + rule
+        place_row(name, make, gap=gap)
 
-    def keyrow(yb):
-        out = []
-        for k in range(7):
-            sx0 = X0 + k * (sw + gap_slots)
-            out += bracket_frame(sx0, yb, sx0 + sw, yb + FH, 6.0, 4.5)
-            if k < 6:
-                dx = sx0 + sw + gap_slots / 2
-                out.append(box(dx - 1.5, yb + FH / 2 - S / 2, dx + 1.5, yb + FH / 2 + S / 2))
-        return out
+    def label_field(name, label, gap, slots=0):
+        place_row(name + "_label", lambda yb: place_text(label, X0, yb)[0], gap=gap)
 
-    place_row("key", keyrow)
+        def field(yb):
+            if not slots:
+                return bracket_frame(X0, yb, X1, yb + FH, 9.0, 4.5)
+            gs = 8.0
+            sw = (CW - (slots - 1) * gs) / slots
+            out = []
+            for k in range(slots):
+                sx0 = X0 + k * (sw + gs)
+                out += bracket_frame(sx0, yb, sx0 + sw, yb + FH, 6.0, 4.5)
+                if k < slots - 1:
+                    dx = sx0 + sw + gs / 2
+                    out.append(box(dx - 1.5, yb + FH / 2 - S / 2, dx + 1.5, yb + FH / 2 + S / 2))
+            return out
+        place_row(name + "_field", field, gap=3.0)
 
-    # ---- блок 2 : GOOGLE
-    header("hdr2", lambda yb: google_logo(X0, yb, LH), "GOOGLE", "02", BLK)
+    # ---- iCloud
+    header("hdr_icloud", lambda yb: apple_logo(X0, yb, LH), "icloud", 0)
+    place_row("email_icloud", lambda yb: place_text("rockstaneverdie@icloud.com", X0, yb)[0], gap=8.0)
+    label_field("pw_icloud", "password", 10.0)
+    label_field("key_icloud", "recovery key", 9.0, slots=7)
 
-    lab1w = F.text_width("EMAIL / ID")
-    fx0 = X0 + lab1w + 9.0
-
-    def rowE(yb):
-        out = place_text("EMAIL / ID", X0, yb + (FH - F.CAP) / 2)[0]
-        out += bracket_frame(fx0, yb, X1, yb + FH, 7.0, 4.5)
-        return out
-
-    place_row("rowE", rowE)
-    place_row("label2", lambda yb: place_text("RECOVERY / 8-DIGIT", X0, yb)[0])
-    place_row("field2", lambda yb: bracket_frame(X0, yb, X1, yb + FH, 7.0, 4.5))
-
-    # ---- блок 3 : матрица (шапка-разделитель + строки)
-    def hdr3(yb):
-        ii, iw = place_text("03", 0, yb, TS)
-        ii = [affinity.translate(g, X1 - iw, 0) for g in ii]
-        return ii + dashed_rule(X0, X1 - iw - 8.0, yb + F.CAP * TS / 2)
-
-    place_row("hdr3", hdr3, gap=BLK)
-
-    up = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    lo = "abcdefghijklmnopqrstuvwxyz"
-    dg = "0123456789"
-    sy = "!@#$%^&*()-_+=?.,"
-    seq = up + lo + dg + sy
-    spans = matrix_rows(seq, CW, MATRIX_ROWS)
-    rows_txt = [seq[i:j] for i, j in spans]
-    rows0 = [justify_row(t, X0, X1, 0.0)[0] for t in rows_txt]
-    pitch = max(row_offset_needed(a, b, 3.0) for a, b in zip(rows0[:-1], rows0[1:]))
-    yb0 = (y[0] - CLR - 3.0) - unary_union(rows0[0]).bounds[3]
-    gaps = []
-    for k, t in enumerate(rows_txt):
-        gs, gp = justify_row(t, X0, X1, yb0 - k * pitch)
-        items.append((f"matrix{k}", gs))
-        gaps.append(gp)
+    # ---- Google
+    header("hdr_google", lambda yb: google_logo(X0, yb, LH), "google", BLK)
+    place_row("email_google", lambda yb: place_text("rockstaneverdie@gmail.com", X0, yb)[0], gap=8.0)
+    label_field("pw_google", "password", 10.0)
 
     y_bottom = min(bounds_of(g)[1] for _, g in items)
     top_y = max(bounds_of(g)[3] for _, g in items)
@@ -302,7 +284,7 @@ def build():
                              (PW - inset, inset, -1, 1)]:
         cuts.append(("cornermark", L_corner(cx, cy, sx, sy, arm, arm)))
 
-    return cuts, dict(PH=PH, rows=rows_txt, pitch=pitch, matrix_gaps=gaps)
+    return cuts, dict(PH=PH)
 
 
 # ------------------------------------------------------------------ вывод в DXF
@@ -402,9 +384,7 @@ def main():
     polys = clean_polys(polys)
     write_dxf(polys, info["PH"], OUT_DXF)
     print(f"filled thin metal spots: {nfill}")
-    print(f"plate {PW:.1f} x {info['PH']:.1f} mm, polygons: {len(polys)}, row pitch {info['pitch']:.2f}")
-    print("matrix rows:", [len(r) for r in info["rows"]], " gaps:", [round(g, 2) for g in info["matrix_gaps"]])
-
+    print(f"plate {PW:.1f} x {info['PH']:.1f} mm, polygons: {len(polys)}")
 
 if __name__ == "__main__":
     main()
