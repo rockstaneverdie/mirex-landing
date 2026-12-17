@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from verify import lw_to_points
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-dxf = os.path.join(HERE, "mirex_crypto_plate.dxf")
+dxf = os.environ.get("PLATE_DXF", os.path.join(HERE, "mirex_crypto_plate.dxf"))
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "mirex_crypto_plate_preview.png")
 win = [float(v) for v in sys.argv[2:6]] if len(sys.argv) >= 6 else None
 doc = ezdxf.readfile(dxf)

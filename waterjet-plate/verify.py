@@ -188,5 +188,7 @@ def main():
 
 if __name__ == "__main__":
     rep, ok = main()
-    with open(os.path.join(HERE, "report.txt"), "w") as f:
+    _name = os.path.splitext(os.path.basename(DXF))[0]
+    _rep = "report.txt" if _name == "mirex_crypto_plate" else f"report_{_name}.txt"
+    with open(os.path.join(HERE, _rep), "w") as f:
         f.write("\n".join(rep) + "\n\nИТОГ: " + ("ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" if ok else "ЕСТЬ ЗАМЕЧАНИЯ") + "\n")

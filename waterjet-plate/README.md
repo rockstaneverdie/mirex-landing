@@ -7,3 +7,8 @@
 - `mirex_crypto_plate_preview.png` - preview (black = cut out)
 - `make_plate.py`, `stencil_font.py` - generator (`pip install ezdxf shapely matplotlib svgpathtools numpy`)
 - `verify.py` - independent re-check of the DXF; output saved in `report.txt`
+
+## Alphabet plate (separate part)
+
+- `mirex_alphabet_plate.dxf` - A-Z, a-z, 0-9 and `! @ # $ % ^ & * ( ) - _ + = ? . ,` grouped in rows, same font, nozzle 1.1 mm rules and mounting hole as the main plate
+- `mirex_alphabet_plate_preview.png`, generator `make_alphabet_plate.py`, check output `report_mirex_alphabet_plate.txt`
