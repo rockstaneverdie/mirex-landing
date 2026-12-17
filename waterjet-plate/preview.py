@@ -15,7 +15,7 @@ dxf = os.environ.get("PLATE_DXF", os.path.join(HERE, "mirex_crypto_plate.dxf"))
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "mirex_crypto_plate_preview.png")
 win = [float(v) for v in sys.argv[2:6]] if len(sys.argv) >= 6 else None
 doc = ezdxf.readfile(dxf)
-allp = [lw_to_points(e) for e in doc.modelspace() if e.dxf.layer == "OUTER_CUT"]
+allp = [lw_to_points(e) for e in doc.modelspace()]
 PWm = max(x for pts in allp for x, _ in pts); PHm = max(y for pts in allp for _, y in pts)
 fig = plt.figure(figsize=(12, 12 * (PHm + 4) / (PWm + 4)) if not win else (13, 13 * (win[3]-win[1]) / (win[2]-win[0])))
 ax = fig.add_axes([0.01, 0.01, 0.98, 0.98])

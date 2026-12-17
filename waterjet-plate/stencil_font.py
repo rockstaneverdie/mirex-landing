@@ -109,13 +109,13 @@ def gap_top(xc, ytop, w=None):
     """вертикальная перемычка в верхней дуге/перекладине (ytop - внешний край штриха)"""
     w = BRC if w is None else w
     outer = K * ytop + (SC / 2 - K * h)
-    return box(K * xc - w / 2, outer - SC - 0.2, K * xc + w / 2, outer + 0.2)
+    return box(K * xc - w / 2, outer - SC - 0.9, K * xc + w / 2, outer + 0.2)
 
 
 def gap_bot(xc, ybot, w=None):
     w = BRC if w is None else w
     outer = K * ybot + (K * h - SC / 2)
-    return box(K * xc - w / 2, outer - 0.2, K * xc + w / 2, outer + SC + 0.2)
+    return box(K * xc - w / 2, outer - 0.2, K * xc + w / 2, outer + SC + 0.9)
 
 
 def gap_stem_top():
@@ -349,9 +349,9 @@ W = 8.2
 _r = W / 2 - h
 reg("h", W, [Str((h, 0), (h, ASC)), Str((h, XH - h - _r), arc(W / 2, XH - h - _r, _r, _r, 180, 0), (W - h, 0))])
 
-reg("i", S, [R(0, 0, S, 7.6), R(0, CAP - S, S, CAP)])
+reg("i", S, [R(0, 0, S, 6.8), R(0, CAP - S, S, CAP)])
 
-reg("j", 5.7, [Str((4.95, 7.6), (4.95, -0.9), arc(4.95 - 1.5, -0.9, 1.5, 1.5, 0, -90), (0.6, -2.4)),
+reg("j", 5.7, [Str((4.95, 6.8), (4.95, -0.9), arc(4.95 - 1.5, -0.9, 1.5, 1.5, 0, -90), (0.6, -2.4)),
                R(4.2, CAP - S, 5.7, CAP)])
 
 W = 8.0
@@ -420,7 +420,7 @@ reg("z", W, [Str((0, xt), (W, xt)), Str((W - 0.8, xt - 0.3), (0.8, yb + 0.3)), S
 # ================= цифры =================
 W = 8.6
 cx, cy, rx, ry = ell(W)
-reg("0", W, [Ring(cx, cy, rx, ry)], cuts=[gap_top(W / 2, CAP), gap_bot(W / 2, 0)])
+reg("0", W, [Ring(cx, cy, rx, ry)], cuts=[gap_top(W / 2, CAP, w=BRC + 0.6), gap_bot(W / 2, 0, w=BRC + 0.6)])
 
 W = 6.4
 reg("1", W, [Str((W - 2.2, 0), (W - 2.2, CAP)), Str((0.4, 7.6), (W - 2.2, CAP - 0.2))],
@@ -461,17 +461,17 @@ W = 8.8
 reg("7", W, [Str((0, yt), (W - h, yt), (2.4, 0.0))], clip=(0, 0, W, CAP))
 
 # ================= символы =================
-reg("!", S, [R(0, 0, S, S), R(0, 3.4, S, CAP)])
+reg("!", S, [R(0, 0, S, S), R(0, 4.2, S, CAP)])
 reg(".", 2.0, [R(0, 0, 2.0, 2.0)])
 reg(",", 2.4, [Pg((0.3, 2.0), (2.1, 2.0), (2.1, 0.0), (0.9, -2.3), (0.0, -1.6), (0.6, 0.0))])
 reg("-", 5.6, [R(0, ym - h, 5.6, ym + h)])
 reg("_", 7.0, [R(0, -2.2, 7.0, -2.2 + S)])
 reg("+", 8.0, [Str((0, ym), (8.0, ym)), Str((4.0, ym - 4.0), (4.0, ym + 4.0))])
-reg("=", 7.6, [R(0, 3.0, 7.6, 3.0 + S), R(0, 6.4, 7.6, 6.4 + S)])
+reg("=", 7.6, [R(0, 2.6, 7.6, 2.6 + S), R(0, 6.8, 7.6, 6.8 + S)])
 reg("/", 5.6, [Str((-0.6, -1.0), (6.2, CAP + 1.0))], clip=(0, 0, 5.6, CAP))
 
 W = 7.8
-reg("?", W, [Str(arc(W / 2, 7.3, W / 2 - h, 2.45, 165, -70), (W / 2, 3.8)),
+reg("?", W, [Str(arc(W / 2, 7.3, W / 2 - h, 2.45, 165, -70), (W / 2, 4.9)),
              R(W / 2 - h, 0, W / 2 + h, S)])
 
 reg("^", 8.0, [Str((0.8, 4.6), (4.0, 9.4), (7.2, 4.6))])
@@ -494,7 +494,7 @@ reg("#", W, [Str((3.2, 0), (3.2, CAP)), Str((7.2, 0), (7.2, CAP)),
     cuts=[cut_between(3.2, 3.2, 7.3)])
 
 W = 12.0
-reg("%", W, [Pg(*arc(2.1, CAP - 2.1, 2.1, 2.1, 0, 360)[:-1]), Pg(*arc(W - 2.1, 2.1, 2.1, 2.1, 0, 360)[:-1]),
+reg("%", W, [Pg(*arc(2.1, CAP - 2.1, 1.9, 1.9, 0, 360)[:-1]), Pg(*arc(W - 2.1, 2.1, 1.9, 1.9, 0, 360)[:-1]),
              Str((1.2, -0.6), (W - 1.2, CAP + 0.6))], clip=(0, 0, W, CAP))
 
 W = 11.4
@@ -507,13 +507,11 @@ W = 14.0
 _c = W / 2
 _R = 6.25
 _cy = ym
-_ri = 2.6
-_ic = _c - 0.5
+_ri = 2.0
 
-
-reg("@", W, [Str(arc(_c, _cy, _R, _R, -12, 294)), Ring(_ic, _cy, _ri, _ri),
-             Str((_ic + _ri, _cy + 1.4), (_ic + _ri, _cy - 3.3))],
-    cuts=[gap_top(_ic, _cy + _ri + h)])
+reg("@", W, [Str(arc(_c, _cy, _R, _R, -12, 294)), Ring(_c, _cy, _ri, _ri),
+             Str((_c + _ri, _cy + 1.2), (_c + _ri, _cy - 1.6))],
+    cuts=[gap_top(_c, _cy + _ri + h)])
 
 
 def text_width(s, scale=1.0, gap=None):

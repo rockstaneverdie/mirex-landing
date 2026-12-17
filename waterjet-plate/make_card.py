@@ -6,7 +6,7 @@
   - слой ALPHABET - палитра знаков СПРАВА ОТ КАРТОЧКИ (не режется): копируете
     нужные знаки в поля карточки, затем слой ALPHABET выключаете/удаляете.
 
-Запуск: python3 make_card.py  ->  mirex_card_and_alphabet.dxf
+Запуск: python3 make_card.py  ->  mirex_cards_with_alphabet.dxf
 """
 import importlib.util
 import math
@@ -31,7 +31,7 @@ _spec.loader.exec_module(F)
 
 import make_plate as MP  # noqa: E402  (логотипы, засечки, заливка клиньев)
 
-OUT = os.path.join(HERE, "mirex_card_and_alphabet.dxf")
+OUT = os.path.join(HERE, "mirex_cards_with_alphabet.dxf")
 
 S = F.S_A
 CAP, XH, DESC = F.CAP_A, F.XH_A, F.DESC_A
@@ -67,7 +67,7 @@ def bounds_of(geoms):
     return unary_union(geoms).bounds
 
 
-def build_card():
+def build_card(parts):
     items = []
     y = [0.0]
 
@@ -98,7 +98,6 @@ def build_card():
             return MP.bracket_frame(X0, yb, X1, yb + fh, 6.0, 5.0)
         place_row(name + "_field", field, gap=3.0)
 
-    parts = os.environ.get("CARD_PARTS", "both")
     # --- iCloud
     if parts in ("both", "icloud"):
       header("hdr_icloud", lambda yb: MP.apple_logo(X0, yb, LH, gap_min=2.2), "icloud", 0)
@@ -148,35 +147,39 @@ def build_alphabet(x_left, y_top):
     return out, wmax
 
 
-def write_dxf(card_polys, PH, alpha_polys, path):
+def write_dxf(cards, palettes, path):
+    """cards: [(dx, dy, PH, polys)], palettes: [полигоны палитры (уже в координатах чертежа)]"""
     doc = ezdxf.new("R2010", setup=False)
     doc.units = units.MM
     doc.header["$MEASUREMENT"] = 1
     doc.header["$LUNITS"] = 2
     doc.layers.add("OUTER_CUT", color=1)       # красный - режется
     doc.layers.add("INNER_CUT", color=5)       # синий - режется
-    doc.layers.add("ALPHABET", color=8)        # серый - палитра, НЕ режется
+    if palettes:
+        doc.layers.add("ALPHABET", color=8)    # серый - палитра, НЕ режется
     msp = doc.modelspace()
     b = math.tan(math.radians(90) / 4)
-    pts = [(PR, 0, 0), (PW - PR, 0, b), (PW, PR, 0), (PW, PH - PR, b), (PW - PR, PH, 0),
-           (PR, PH, b), (0, PH - PR, 0), (0, PR, b)]
-    msp.add_lwpolyline(pts, format="xyb", close=True, dxfattribs={"layer": "OUTER_CUT"})
-    cx, cy = HOLE_INSET, PH - HOLE_INSET
-    r = HOLE_D / 2
-    msp.add_lwpolyline([(cx - r, cy, 1.0), (cx + r, cy, 1.0)], format="xyb", close=True,
-                       dxfattribs={"layer": "OUTER_CUT"})
 
-    def add_poly(p, layer):
+    def add_poly(p, layer, dx=0.0, dy=0.0):
         ring = list(p.exterior.coords)[:-1]
         if not p.exterior.is_ccw:
             ring.reverse()
-        msp.add_lwpolyline([(round(x, 3), round(y, 3)) for x, y in ring], close=True,
+        msp.add_lwpolyline([(round(x + dx, 3), round(y + dy, 3)) for x, y in ring], close=True,
                            dxfattribs={"layer": layer})
 
-    for _, p in card_polys:
-        add_poly(p, "INNER_CUT")
-    for p in alpha_polys:
-        add_poly(p, "ALPHABET")
+    for dx, dy, PH, polys in cards:
+        pts = [(PR + dx, dy, 0), (PW - PR + dx, dy, b), (PW + dx, PR + dy, 0), (PW + dx, PH - PR + dy, b),
+               (PW - PR + dx, PH + dy, 0), (PR + dx, PH + dy, b), (dx, PH - PR + dy, 0), (dx, PR + dy, b)]
+        msp.add_lwpolyline(pts, format="xyb", close=True, dxfattribs={"layer": "OUTER_CUT"})
+        cx, cy = HOLE_INSET + dx, PH - HOLE_INSET + dy
+        r = HOLE_D / 2
+        msp.add_lwpolyline([(cx - r, cy, 1.0), (cx + r, cy, 1.0)], format="xyb", close=True,
+                           dxfattribs={"layer": "OUTER_CUT"})
+        for _, p in polys:
+            add_poly(p, "INNER_CUT", dx, dy)
+    for pal in palettes:
+        for p in pal:
+            add_poly(p, "ALPHABET")
     zoom.extents(msp)
     for nm in ("Defpoints", "DEFPOINTS"):
         try:
@@ -186,18 +189,31 @@ def write_dxf(card_polys, PH, alpha_polys, path):
     doc.saveas(path)
 
 
-def main():
+def make_card(parts):
     MP.PW, MP.M = PW, M
-    cuts, PH = build_card()
+    cuts, PH = build_card(parts)
     polys = MP.clean_polys(cuts)
     polys, nfill = MP.fill_thin_metal(polys, PH, web=1.1)
-    polys = MP.clean_polys(polys)
+    return MP.clean_polys(polys), PH
 
-    alpha, aw = build_alphabet(PW + 25.0, PH - 2.0)
-    alpha_polys = [p for g in alpha for p in MP.explode(g)]
-    write_dxf(polys, PH, alpha_polys, OUT)
-    print(f"card {PW:.1f} x {PH:.1f} mm, polygons {len(polys)}, filled wedges {nfill}; "
-          f"alphabet palette width {aw:.0f} mm placed right of the card")
+
+def main():
+    ic, ph_ic = make_card("icloud")
+    gg, ph_gg = make_card("google")
+    gap = 20.0
+    # нижний ряд - Google, верхний - iCloud; справа от каждой карточки - её алфавит
+    y_g, y_i = 0.0, ph_gg + gap
+    pal_i, aw = build_alphabet(PW + gap, y_i + ph_ic - 2.0)
+    pal_g, _ = build_alphabet(PW + gap, y_g + ph_gg - 2.0)
+    pals = [[p for g in pal for p in MP.explode(g)] for pal in (pal_i, pal_g)]
+    write_dxf([(0.0, y_i, ph_ic, ic), (0.0, y_g, ph_gg, gg)], pals, OUT)
+    # отдельные файлы только с карточками - для независимой проверки
+    tmp = os.environ.get("CARD_TMP")
+    if tmp:
+        write_dxf([(0.0, 0.0, ph_ic, ic)], [], os.path.join(tmp, "card_icloud.dxf"))
+        write_dxf([(0.0, 0.0, ph_gg, gg)], [], os.path.join(tmp, "card_google.dxf"))
+    print(f"iCloud card {PW:.0f} x {ph_ic:.1f} mm, Google card {PW:.0f} x {ph_gg:.1f} mm; "
+          f"alphabet beside each (width {aw:.0f} mm)")
     print(f"cap {CAP:.2f}  x-height {XH:.2f}  desc {DESC:.2f}  stroke {S}")
 
 
