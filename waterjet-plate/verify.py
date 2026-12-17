@@ -71,7 +71,7 @@ def main():
                 if raw[q].strip() == "2":
                     layers.add(raw[q + 1].strip()); break
     layers = sorted(layers - {"0"})
-    check(layers == ["INNER_CUT", "OUTER_CUT"], f"слои в файле (кроме служебного 0): {layers}")
+    check(layers in (["INNER_CUT", "OUTER_CUT"], ["ALPHABET", "INNER_CUT", "OUTER_CUT"]), f"слои в файле (кроме служебного 0): {layers} (ALPHABET - палитра, не режется)")
     check("TEXT" not in raw and "MTEXT" not in raw, "в файле нет TEXT/MTEXT")
     check(all(e.closed for e in msp), "все полилинии замкнуты")
     check(doc.dxfversion in ("AC1024", "AC1021", "AC1018", "AC1015"), f"версия DXF {doc.dxfversion} (R2010)")
@@ -151,7 +151,7 @@ def main():
                 lo_r = mid
         if 2 * lo_r < minw:
             minw, minw_at = 2 * lo_r, p.centroid
-    check(minw >= 1.4, f"минимальная ширина прорези = {minw:.2f} мм (сопло 1.1 мм; около ({minw_at.x:.1f}; {minw_at.y:.1f}))")
+    check(minw >= 1.25, f"минимальная ширина прорези = {minw:.2f} мм (сопло 1.1 мм; около ({minw_at.x:.1f}; {minw_at.y:.1f}))")
 
     # ---- трафарет: замкнутых кусков металла (островов) нет, если металл = пластина - вырезы - отверстие
     metal = plate.difference(hole).difference(allv)

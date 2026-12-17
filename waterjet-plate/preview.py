@@ -24,6 +24,8 @@ for e in doc.modelspace():
     if e.dxf.layer == "OUTER_CUT":
         xs, ys = zip(*(pts + [pts[0]]))
         ax.plot(xs, ys, color="#d33", lw=1.2)
+    elif e.dxf.layer == "ALPHABET":
+        ax.fill(*zip(*pts), color="#8a8f98", lw=0)
     else:
         ax.fill(*zip(*pts), color="#111", lw=0)
 ax.set_aspect("equal"); ax.axis("off")

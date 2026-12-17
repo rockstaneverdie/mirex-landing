@@ -9,6 +9,7 @@
 Система координат глифа: x вправо от левого края, y вверх от базовой линии (мм).
 """
 import math
+import os
 from shapely import affinity
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
@@ -23,6 +24,14 @@ DESC = 3.2       # глубина нижних выносных
 BR = 2.0         # ширина перемычки (>= 1.5, с запасом)
 GAP = 2.4        # просвет между соседними глифами
 SPACE = 5.0      # ширина пробела
+
+# ---- масштабирование для компактного варианта (переменные окружения; по умолчанию K=1 - как раньше)
+K = float(os.environ.get("FONT_K", "1"))              # масштаб осевых линий
+SC = float(os.environ.get("FONT_S", str(S)))          # реальная ширина прорези
+BRC = float(os.environ.get("FONT_BR", str(BR)))       # реальная ширина перемычки
+GAPC = float(os.environ.get("FONT_GAP", str(GAP)))    # просвет между знаками
+SPACEC = float(os.environ.get("FONT_SPACE", str(SPACE)))
+COMPACT = not (K == 1.0 and SC == S and BRC == BR)
 
 h = HS
 yt = CAP - h
@@ -50,40 +59,86 @@ def path(*parts):
     return out
 
 
+def _sc(pts):
+    return [(K * x, K * y) for x, y in pts]
+
+
+def _scc(c):
+    return None if c is None else tuple(K * v for v in c)
+
+
 def stroke(pts, closed=False):
     if closed:
         pts = list(pts) + [pts[0]]
-    return LineString(pts).buffer(HS, cap_style="flat", join_style="mitre", mitre_limit=3.0,
+    return LineString(pts).buffer(SC / 2, cap_style="flat", join_style="mitre", mitre_limit=3.0,
                                   quad_segs=8)
 
 
 def Str(*parts, clip=None):
-    return ("s", path(*parts), clip)
+    return ("s", _sc(path(*parts)), _scc(clip))
 
 
 def Ring(cx, cy, rx, ry, clip=None):
-    return ("c", arc(cx, cy, rx, ry, 0, 360)[:-1], clip)
+    return ("c", _sc(arc(cx, cy, rx, ry, 0, 360)[:-1]), _scc(clip))
 
 
 def R(x0, y0, x1, y1):
-    return ("r", (x0, y0, x1, y1), None)
+    d = (SC - S * K) / 2                 # прямоугольные "штрихи" догоняем до реальной ширины реза
+    return ("r", (K * x0 - d, K * y0 - d, K * x1 + d, K * y1 + d), None)
 
 
 def Pg(*pts):
-    return ("p", list(pts), None)
+    return ("p", _sc(list(pts)), None)
 
 
 def cut_box(x0, y0, x1, y1):
-    return box(x0, y0, x1, y1)
+    return box(K * x0, K * y0, K * x1, K * y1)
 
 
-def gap_top(xc, ytop, w=BR):
-    """вертикальная перемычка в верхней дуге/перекладине с внешним краем ytop"""
-    return box(xc - w / 2, ytop - S - 0.2, xc + w / 2, ytop + 0.2)
+def _band_top():
+    c = K * (CAP - h)
+    return c - SC / 2 - 0.2, c + SC / 2 + 0.2
 
 
-def gap_bot(xc, ybot, w=BR):
-    return box(xc - w / 2, ybot - 0.2, xc + w / 2, ybot + S + 0.2)
+def _band_bot():
+    c = K * h
+    return c - SC / 2 - 0.2, c + SC / 2 + 0.2
+
+
+def gap_top(xc, ytop, w=None):
+    """вертикальная перемычка в верхней дуге/перекладине (ytop - внешний край штриха)"""
+    w = BRC if w is None else w
+    outer = K * ytop + (SC / 2 - K * h)
+    return box(K * xc - w / 2, outer - SC - 0.2, K * xc + w / 2, outer + 0.2)
+
+
+def gap_bot(xc, ybot, w=None):
+    w = BRC if w is None else w
+    outer = K * ybot + (K * h - SC / 2)
+    return box(K * xc - w / 2, outer - 0.2, K * xc + w / 2, outer + SC + 0.2)
+
+
+def gap_stem_top():
+    """разрыв между стойкой и карманом в верхней перекладине (B D P R)"""
+    y0, y1 = _band_top()
+    x0 = K * h + SC / 2
+    return box(x0, y0, x0 + BRC, y1)
+
+
+def gap_stem_bot():
+    y0, y1 = _band_bot()
+    x0 = K * h + SC / 2
+    return box(x0, y0, x0 + BRC, y1)
+
+
+def gap_bar(xc, yc):
+    """разрыв горизонтальной перекладины с осью yc в точке xc"""
+    return box(K * xc - BRC / 2, K * yc - SC / 2 - 0.2, K * xc + BRC / 2, K * yc + SC / 2 + 0.2)
+
+
+def cut_between(xc, y0c, y1c):
+    """вырез вертикального штриха xc между двумя перекладинами (ось y0c и y1c)"""
+    return box(K * xc - SC / 2 - 0.15, K * y0c + SC / 2, K * xc + SC / 2 + 0.15, K * y1c - SC / 2)
 
 
 class Glyph:
@@ -106,9 +161,13 @@ class Glyph:
         for c in cuts:
             g = g.difference(c)
         if clip is not None:
-            g = g.intersection(box(*clip))
+            g = g.intersection(box(*_scc(clip)))
         if post is not None:
             g = post(g)
+        if COMPACT:
+            b = g.bounds
+            g = affinity.translate(g, -b[0], 0)
+            self.w = b[2] - b[0]
         self.geom = g
 
 
@@ -131,7 +190,7 @@ _k = (W / 2 - 1.0) / (CAP + 1.0)
 reg("A", W, [Str((1.0 - _k * 1.0, -1.0), (W / 2, CAP + 1.0)),
              Str((W - 1.0 + _k * 1.0, -1.0), (W / 2, CAP + 1.0)),
              Str((1.5, 3.3), (W - 1.5, 3.3))],
-    cuts=[cut_box(W / 2 - BR / 2, 3.3 - h - 0.2, W / 2 + BR / 2, 3.3 + h + 0.2)],
+    cuts=[gap_bar(W / 2, 3.3)],
     clip=(0, 0, W, CAP))
 
 # B: стойка + два кармана; перемычки между стойкой и карманами сверху и снизу
@@ -141,7 +200,7 @@ _cx = W - h - _r
 reg("B", W, [Str((h, 0), (h, CAP)),
              Str((h, yt), (_cx, yt), arc(_cx, yt - _r, _r, _r, 90, -90), (h, ym)),
              Str((h, ym), (_cx, ym), arc(_cx, ym - _r, _r, _r, 90, -90), (h, yb))],
-    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2), cut_box(S, -0.2, S + BR, yb + h + 0.2)])
+    cuts=[gap_stem_top(), gap_stem_bot()])
 
 W = 9.8
 cx, cy, rx, ry = ell(W)
@@ -153,7 +212,7 @@ _rx = 4.4
 _cx = W - h - _rx
 reg("D", W, [Str((h, 0), (h, CAP)),
              Str((h, yt), (_cx, yt), arc(_cx, ym, _rx, yt - ym, 90, -90), (h, yb))],
-    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2)])
+    cuts=[gap_stem_top()])
 
 W = 8.0
 reg("E", W, [Str((h, 0), (h, CAP)), Str((h, yb), (W, yb)), Str((h, ym), (W - 1.0, ym)),
@@ -203,7 +262,7 @@ _r = (yt - _pb) / 2
 _cx = W - h - _r
 reg("P", W, [Str((h, 0), (h, CAP)),
              Str((h, yt), (_cx, yt), arc(_cx, yt - _r, _r, _r, 90, -90), (h, _pb))],
-    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2)])
+    cuts=[gap_stem_top()])
 
 W = 11.2
 cx, cy, rx, ry = ell(10.6)
@@ -217,7 +276,7 @@ _cx = W - h - _r
 reg("R", W, [Str((h, 0), (h, CAP)),
              Str((h, yt), (_cx, yt), arc(_cx, yt - _r, _r, _r, 90, -90), (h, _pb)),
              Str((3.4, _pb), (W - 0.4, -0.8), clip=(0, 0, W, CAP))],
-    cuts=[cut_box(S, yt - h - 0.2, S + BR, CAP + 0.2)])
+    cuts=[gap_stem_top()])
 
 W = 9.2
 _ry = (CAP - S) / 4
@@ -390,7 +449,8 @@ reg("6", W, [Ring(*_cr),
              Str((h, 3.5), (h, 6.2), arc(W / 2, 6.2, W / 2 - h, yt - 6.2, 180, 52))],
     cuts=[gap_bot(W / 2, 0)])
 G["9"] = Glyph(W, [R(0, 0, 0.001, 0.001)])
-G["9"].geom = affinity.rotate(G["6"].geom, 180, origin=(W / 2, ym))
+G["9"].w = G["6"].w
+G["9"].geom = affinity.rotate(G["6"].geom, 180, origin=((G["6"].w / 2 if COMPACT else W / 2), K * ym))
 
 W = 9.0
 _r8 = (CAP - S) / 4
@@ -431,7 +491,7 @@ reg("$", W, [Str(arc(W / 2, ym + _ry, W / 2 - h, _ry, 38, 270), arc(W / 2, ym - 
 W = 10.4
 reg("#", W, [Str((3.2, 0), (3.2, CAP)), Str((7.2, 0), (7.2, CAP)),
              Str((0, 3.2), (W, 3.2)), Str((0, 7.3), (W, 7.3))],
-    cuts=[cut_box(2.3, 3.95, 4.1, 6.55)])
+    cuts=[cut_between(3.2, 3.2, 7.3)])
 
 W = 12.0
 reg("%", W, [Pg(*arc(2.1, CAP - 2.1, 2.1, 2.1, 0, 360)[:-1]), Pg(*arc(W - 2.1, 2.1, 2.1, 2.1, 0, 360)[:-1]),
@@ -456,13 +516,21 @@ reg("@", W, [Str(arc(_c, _cy, _R, _R, -12, 294)), Ring(_ic, _cy, _ri, _ri),
     cuts=[gap_top(_ic, _cy + _ri + h)])
 
 
-def text_width(s, scale=1.0, gap=GAP):
+def text_width(s, scale=1.0, gap=None):
+    gap = GAPC if gap is None else gap
     w = 0.0
     for i, ch in enumerate(s):
         if ch == " ":
-            w += SPACE * scale
+            w += SPACEC * scale
             continue
         w += G[ch].w * scale
         if i < len(s) - 1 and s[i + 1] != " ":
             w += gap * scale
     return w
+
+
+# ---- фактические метрики (с учётом масштаба) для раскладки
+S_A, BR_A, GAP_A, SPACE_A = SC, BRC, GAPC, SPACEC
+CAP_A = G["H"].geom.bounds[3]
+XH_A = G["x"].geom.bounds[3]
+DESC_A = -G["p"].geom.bounds[1]
